@@ -2470,7 +2470,7 @@
   function newCircuit(kind) {
     return { board: 'Main board', name: '', kind: kind || 'power', amps: kind === 'light' ? 10 : 16, curve: 'C',
       cable: kind === 'light' ? '1.5' : '2.5', rcd: true, ir: '', polarity: false, connections: false,
-      zs: '', rcdMs: '', volts: '' };
+      zs: '', rcdMs: '', vAN: '', vAE: '', vNE: '' };
   }
   function newTestData(job) {
     var w = state.worker || {};
@@ -2746,7 +2746,12 @@
       box.appendChild(zsNote);
       var rcdRow = tcReading(c, 'rcdMs', 'RCD trip time', 'Optional · max ' + rcdMax() + ' ms', function () { return { max: rcdMax() }; }, 'ms');
       box.appendChild(rcdRow);
-      box.appendChild(tcReading(c, 'volts', 'Voltage at the circuit', 'Optional · record', null, 'V'));
+      if (c.volts && !c.vAN) c.vAN = c.volts; // drafts from before A-N / A-E / N-E
+      delete c.volts;
+      var cpn = function () { return { range: TC_VPN }; };
+      box.appendChild(tcReading(c, 'vAN', 'Circuit volts A-N', 'Optional · ' + TC_VPN.join('-') + ' V', cpn, 'V'));
+      box.appendChild(tcReading(c, 'vAE', 'Circuit volts A-E', 'Optional · ' + TC_VPN.join('-') + ' V', cpn, 'V'));
+      box.appendChild(tcReading(c, 'vNE', 'Circuit volts N-E', 'Optional · record', null, 'V'));
       c4.appendChild(box);
     });
     var addRow = h('div', 'row');
@@ -2867,6 +2872,8 @@
       else if (ir < TC_IR) p.push(label + ' insulation resistance: ' + c.ir + ' is under ' + TC_IR + ' MΩ');
       if (c.amps) under(c.zs, zsLim(Number(c.amps), c.curve), label + ' fault loop impedance', false);
       if (c.rcd) under(c.rcdMs, rcdMax(), label + ' RCD trip time', false);
+      if (tnum(c.vAN) !== null) volts(c.vAN, TC_VPN, label + ' volts A-N');
+      if (tnum(c.vAE) !== null) volts(c.vAE, TC_VPN, label + ' volts A-E');
     });
     need(d.checks && d.checks.polarity, 'Polarity correct tick (section 5)');
     need(d.checks && d.checks.connections, 'Correct circuit connections tick (section 5)');
