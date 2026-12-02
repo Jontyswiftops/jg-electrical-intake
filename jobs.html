@@ -298,6 +298,8 @@
       <div class="le-total" style="margin-top:16px;"><span><b id="qiAmtLabel">Invoice total</b></span><input class="le-a" id="qiAmount" type="number" inputmode="decimal" min="0" step="0.01" style="font-weight:700;"></div>
       <div class="le-total" id="qiGstRow" style="display:none;"><span>GST 10%</span><span id="qiGstAmt"></span></div>
       <div class="le-total" id="qiTotRow" style="display:none;"><span><b>Total on the invoice</b></span><b id="qiTotal"></b></div>
+      <div class="sf-sub" style="margin-top:14px;">Note on the invoice (optional). Prints on the PDF under the total.</div>
+      <textarea class="sf-input" id="qiNote" rows="2" maxlength="400" placeholder="Leave blank for no note" style="resize:vertical;line-height:1.4;"></textarea>
       <button type="button" class="sf-go" id="qiSave">Create and send invoice</button>
     </div>
   </div>
@@ -380,6 +382,11 @@
       <div class="sf-sub">One line per item, like "2 x power points". Prices per line are optional. Price every line and the total adds itself.</div>
       <div id="leRows"></div>
       <button type="button" class="sf-close" id="leAdd" style="margin-top:10px;">+ Add line</button>
+    </div>
+    <div class="sf-card">
+      <h3 id="leNoteTitle">Note on the quote</h3>
+      <div class="sf-sub">Optional. Prints on the PDF under the total, e.g. "Price includes all materials".</div>
+      <textarea class="sf-input" id="leNote" rows="2" maxlength="400" placeholder="Leave blank for no note" style="resize:vertical;line-height:1.4;"></textarea>
     </div>
     <div class="sf-card" id="leSmoke" style="display:none;">
       <h3>Smoke alarms</h3>
@@ -1536,7 +1543,7 @@
   document.getElementById('qiClose').onclick = function () { document.getElementById('qiEd').style.display = 'none'; };
   function openQuickInvoice() {
     setBuilderToggle('qiBuilder', 'qiBuilderHint', false);
-    ['qiName','qiPhone','qiEmail','qiSuburb','qiPostcode','qiAddress','qiAmount'].forEach(function (id) {
+    ['qiName','qiPhone','qiEmail','qiSuburb','qiPostcode','qiAddress','qiAmount','qiNote'].forEach(function (id) {
       document.getElementById(id).value = '';
     });
     qiEmailEdited = false;
@@ -1573,7 +1580,8 @@
       action: 'quickInvoice', name: name, phone: phone, email: email, suburb: suburb, builder: builderToggleOn('qiBuilder'),
       postcode: document.getElementById('qiPostcode').value.trim(),
       address: document.getElementById('qiAddress').value.trim(),
-      lines: lines, amount: grandTotal(amount)
+      lines: lines, amount: grandTotal(amount),
+      docNote: document.getElementById('qiNote').value.replace(/\s+/g, ' ').trim()
     };
     if (payload.builder && state.builderEmail) {
       var et = document.getElementById('qiEmailText').value.trim();
@@ -2114,6 +2122,8 @@
       ? builderEmailFor(job.name, le.emailAddr, tpl) + (mode === 'amend' && tpl ? '\n\n' + QUOTE_AMEND_NOTE : '')
       : clientEmailFor(mode, job.name, job.suburb);
     document.getElementById('leEmailTitle').textContent = le.emailBuilder ? 'Email to the builder' : 'Email to the client';
+    document.getElementById('leNoteTitle').textContent = mode === 'invoice' ? 'Note on the invoice' : 'Note on the quote';
+    document.getElementById('leNote').value = job.docNote || '';
     document.getElementById('leEmailSaveRow').style.display = le.emailBuilder ? 'flex' : 'none';
     document.getElementById('leEmailHint').textContent = le.emailKind === 'invoice'
       ? 'Change the wording or add a note for this job if you like. {invoice}, {total} and {due} fill in by themselves. Your signature goes on the bottom.'
@@ -2238,6 +2248,7 @@
       workDesc: lines.map(function (l) { return l.t; }).join('; ').slice(0, 300)
     };
     if (le.baseFee > 0) set.travelWaived = le.waived;
+    set.docNote = document.getElementById('leNote').value.replace(/\s+/g, ' ').trim();
     var busy;
     if (le.mode === 'quote') { set.quoted = total; set.status = 'Quoted'; busy = 'Building the quote PDF…'; }
     else if (le.mode === 'amend') { set.quoted = total; set.amendQuote = true; busy = 'Rebuilding the quote and emailing the update…'; }
