@@ -79,8 +79,9 @@
   .sf-go:disabled { opacity:.6; }
   .sf-skip { display:block; text-align:center; margin-top:14px; font-size:13px; color:#9aa0a6; background:none; border:0; text-decoration:underline; cursor:pointer; width:100%; }
   /* line-item editor rows */
-  .le-row { display:flex; gap:7px; margin-top:8px; }
-  .le-row input.le-t { flex:1; font-size:15px; padding:11px; border:1px solid var(--border); border-radius:8px; }
+  .le-row { display:flex; gap:7px; margin-top:8px; align-items:flex-start; }
+  .le-row .le-t { flex:1; min-width:0; font:inherit; font-size:15px; line-height:1.3; padding:11px; border:1px solid var(--border); border-radius:8px; resize:none; overflow:hidden; }
+  .le-row button { align-self:stretch; }
   .le-row input.le-a { flex:0 0 92px; font-size:15px; padding:11px 8px; border:1px solid var(--border); border-radius:8px; }
   .le-row button { flex:0 0 auto; width:auto; margin:0; padding:0 10px; background:none; border:0; color:#9aa0a6; font-size:19px; cursor:pointer; }
   .le-total { display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:15px; }
@@ -283,11 +284,11 @@
       <div class="sf-tier" style="margin-top:12px;"><button type="button" id="qiBuilder">Builder / contractor job</button></div>
       <div class="sf-sub" id="qiBuilderHint" style="display:none;">Invoice and receipt only. No review ask, reminders or courtesy emails, and this builder is remembered for next time.</div>
     </div>
-    <div class="sf-card" id="qiEmailCard" style="display:none;">
-      <h3>Email to the builder</h3>
-      <div class="sf-sub">Change the wording if you like. {invoice}, {total} and {due} fill in by themselves. Your signature goes on the bottom.</div>
+    <div class="sf-card" id="qiEmailCard">
+      <h3 id="qiEmailTitle">Email to the client</h3>
+      <div class="sf-sub">Change the wording or add a note if you like. {invoice}, {total} and {due} fill in by themselves. Your signature goes on the bottom.</div>
       <textarea class="sf-input em-text" id="qiEmailText" rows="8" maxlength="3000"></textarea>
-      <label class="em-save"><input type="checkbox" id="qiEmailSave"> Use this wording for all my builder invoices</label>
+      <label class="em-save" id="qiEmailSaveRow" style="display:none;"><input type="checkbox" id="qiEmailSave"> Use this wording for all my builder invoices</label>
     </div>
     <div class="sf-card">
       <h3>The work</h3>
@@ -400,10 +401,10 @@
       </div>
     </div>
     <div class="sf-card" id="leEmail" style="display:none;">
-      <h3>Email to the builder</h3>
+      <h3 id="leEmailTitle">Email to the builder</h3>
       <div class="sf-sub" id="leEmailHint"></div>
       <textarea class="sf-input em-text" id="leEmailText" rows="8" maxlength="3000"></textarea>
-      <label class="em-save"><input type="checkbox" id="leEmailSave"> <span id="leEmailSaveLabel"></span></label>
+      <label class="em-save" id="leEmailSaveRow"><input type="checkbox" id="leEmailSave"> <span id="leEmailSaveLabel"></span></label>
       <button type="button" class="sf-close" id="leEmailUndo" style="margin-top:10px;">Undo my changes</button>
     </div>
     <div class="sf-card">
@@ -1369,11 +1370,16 @@
       .filter(Boolean).join(', ');
   }
   function syncQiEmail() {
-    var on = builderToggleOn('qiBuilder') && !!state.builderEmail;
+    var builder = builderToggleOn('qiBuilder');
+    var on = builder ? !!state.builderEmail : true;
     document.getElementById('qiEmailCard').style.display = on ? 'block' : 'none';
+    document.getElementById('qiEmailTitle').textContent = builder ? 'Email to the builder' : 'Email to the client';
+    document.getElementById('qiEmailSaveRow').style.display = builder ? 'flex' : 'none';
     if (on && !qiEmailEdited) {
-      document.getElementById('qiEmailText').value =
-        builderEmailFor(document.getElementById('qiName').value.trim(), qiEmailAddr(), state.builderEmail);
+      var nm = document.getElementById('qiName').value.trim();
+      document.getElementById('qiEmailText').value = builder
+        ? builderEmailFor(nm, qiEmailAddr(), state.builderEmail)
+        : clientEmailFor('invoice', nm, document.getElementById('qiSuburb').value.trim());
     }
   }
   ['qiName', 'qiAddress', 'qiSuburb'].forEach(function (id) {
@@ -1454,6 +1460,34 @@
   };
 
   // ── Quick invoice (work already done: straight to the bill) ──────────────
+  // Line descriptions: a text box that grows as he types, up to LINE_MAX characters.
+  var LINE_MAX = 300;
+  function growLine(t) {
+    if (!t.scrollHeight) return; // editor not on screen yet
+    t.style.height = 'auto';
+    t.style.height = (t.scrollHeight + 2) + 'px';
+  }
+  function lineClean(t) {
+    if (/[\r\n]/.test(t.value)) t.value = t.value.replace(/[\r\n]+/g, ' ');
+    growLine(t);
+  }
+  function lineInit(t) {
+    t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
+    t.addEventListener('focus', function () { growLine(t); });
+    setTimeout(function () { growLine(t); }, 0);
+  }
+  // The stock email a normal client gets, same wording as the server's, so it can be edited before it sends.
+  function clientEmailFor(kind, name, suburb) {
+    var first = String(name || '').trim().split(/\s+/)[0] || 'there';
+    var where = suburb || 'your place';
+    if (kind === 'invoice') {
+      return 'Hi ' + first + ',\n\nThanks for having me out. The invoice for the work at ' + where + ' is attached. ' +
+        'Total is {total}' + (gstOn() ? ' including GST' : '') + ', due {due}. ' +
+        'Payment details are on the invoice. Please pop {invoice} in the reference.';
+    }
+    return 'Hi ' + first + ',\n\nThanks for the chat. Your ' + (kind === 'amend' ? 'updated quote' : 'quote') + ' for the work at ' + where +
+      ' is attached' + (kind === 'amend' ? ', and it replaces the earlier one' : '') + '. It\'s valid for 30 days. Any questions, just call or text.';
+  }
   var qi = { lines: [] };
   function renderQiLines() {
     var box = document.getElementById('qiRows');
@@ -1461,10 +1495,11 @@
     qi.lines.forEach(function (l, i) {
       var row = document.createElement('div');
       row.className = 'le-row';
-      var t = document.createElement('input');
-      t.className = 'le-t'; t.type = 'text'; t.maxLength = 120;
+      var t = document.createElement('textarea');
+      t.className = 'le-t'; t.rows = 1; t.maxLength = LINE_MAX;
       t.placeholder = 'e.g. Replaced 2 power points'; t.value = l.t;
-      t.oninput = function () { l.t = t.value; };
+      t.oninput = function () { lineClean(t); l.t = t.value; };
+      lineInit(t);
       var a = document.createElement('input');
       a.className = 'le-a'; a.type = 'number'; a.min = '0';
       a.placeholder = '$ optional'; a.value = l.a != null ? l.a : '';
@@ -1548,6 +1583,11 @@
         payload.saveEmailText = builderEmailToTemplate(et, name, qiEmailAddr());
         state.builderEmail = payload.saveEmailText;
       }
+    } else if (!payload.builder && qiEmailEdited) {
+      // Normal client: only send his wording if he changed it; untouched, the server writes the same words.
+      var ct = document.getElementById('qiEmailText').value.trim();
+      if (!ct) { toast('The email is empty. Type a message first.'); return; }
+      if (ct !== clientEmailFor('invoice', name, suburb)) payload.emailText = ct;
     }
     var btn = this;
     btn.disabled = true;
@@ -1850,10 +1890,11 @@
     np.lines.forEach(function (l, i) {
       var row = document.createElement('div');
       row.className = 'le-row';
-      var t = document.createElement('input');
-      t.className = 'le-t'; t.type = 'text'; t.maxLength = 120;
+      var t = document.createElement('textarea');
+      t.className = 'le-t'; t.rows = 1; t.maxLength = LINE_MAX;
       t.placeholder = 'e.g. 2 x power points'; t.value = l.t;
-      t.oninput = function () { l.t = t.value; };
+      t.oninput = function () { lineClean(t); l.t = t.value; };
+      lineInit(t);
       var a = document.createElement('input');
       a.className = 'le-a'; a.type = 'number'; a.min = '0';
       a.placeholder = '$ rough'; a.value = l.a != null ? l.a : '';
@@ -2065,13 +2106,18 @@
     le.job = job; le.el = cardEl; le.mode = mode;
     le.emailKind = mode === 'invoice' ? 'invoice' : 'quote';
     var tpl = le.emailKind === 'invoice' ? state.builderEmail : state.builderQuoteEmail;
-    le.emailOn = !!job.builder && !!tpl; // hidden until the server sends wording
+    le.emailBuilder = !!job.builder;
+    // Builders: his saved wording (hidden until the server sends it). Everyone else: the stock email, if there's an address to send to.
+    le.emailOn = le.emailBuilder ? !!tpl : !!job.email;
     le.emailAddr = [job.address, job.suburb].filter(Boolean).join(', ');
-    le.emailStart = builderEmailFor(job.name, le.emailAddr, tpl) +
-      (mode === 'amend' && tpl ? '\n\n' + QUOTE_AMEND_NOTE : '');
+    le.emailStart = le.emailBuilder
+      ? builderEmailFor(job.name, le.emailAddr, tpl) + (mode === 'amend' && tpl ? '\n\n' + QUOTE_AMEND_NOTE : '')
+      : clientEmailFor(mode, job.name, job.suburb);
+    document.getElementById('leEmailTitle').textContent = le.emailBuilder ? 'Email to the builder' : 'Email to the client';
+    document.getElementById('leEmailSaveRow').style.display = le.emailBuilder ? 'flex' : 'none';
     document.getElementById('leEmailHint').textContent = le.emailKind === 'invoice'
-      ? 'Change the wording for this job if you like. {invoice}, {total} and {due} fill in by themselves. Your signature goes on the bottom.'
-      : 'Change the wording for this job if you like. {quote} and {total} fill in by themselves. The accept button and your signature go on the bottom.';
+      ? 'Change the wording or add a note for this job if you like. {invoice}, {total} and {due} fill in by themselves. Your signature goes on the bottom.'
+      : 'Change the wording or add a note for this job if you like. ' + (le.emailBuilder ? '{quote} and {total} fill in by themselves. ' : '') + 'The accept button and your signature go on the bottom.';
     document.getElementById('leEmailSaveLabel').textContent = le.emailKind === 'invoice'
       ? 'Use this wording for all my builder invoices'
       : 'Use this wording for all my builder quotes';
@@ -2119,10 +2165,11 @@
     le.lines.forEach(function (l, i) {
       var row = document.createElement('div');
       row.className = 'le-row';
-      var t = document.createElement('input');
-      t.className = 'le-t'; t.type = 'text'; t.maxLength = 120;
+      var t = document.createElement('textarea');
+      t.className = 'le-t'; t.rows = 1; t.maxLength = LINE_MAX;
       t.placeholder = 'e.g. 2 x power points'; t.value = l.t;
-      t.oninput = function () { l.t = t.value; };
+      t.oninput = function () { lineClean(t); l.t = t.value; };
+      lineInit(t);
       t.onchange = smokeSniff;
       var a = document.createElement('input');
       a.className = 'le-a'; a.type = 'number'; a.min = '0';
@@ -2211,10 +2258,12 @@
     }
     if (le.emailOn) {
       var et = document.getElementById('leEmailText').value.trim();
-      if (!et) { toast('The email to the builder is empty. Type a message or tap Undo my changes.'); return; }
-      var keep = document.getElementById('leEmailSave').checked
+      if (!et) { toast('The email is empty. Type a message or tap Undo my changes.'); return; }
+      var keep = le.emailBuilder && document.getElementById('leEmailSave').checked
         ? builderEmailToTemplate(et, le.job.name, le.emailAddr) : '';
-      if (le.emailKind === 'invoice') {
+      // A normal client's email only goes up if he changed it; untouched, the server writes the same words.
+      if (!le.emailBuilder && et === le.emailStart.trim()) { /* stock email */ }
+      else if (le.emailKind === 'invoice') {
         set.emailText = et;
         if (keep) { set.saveEmailText = keep; state.builderEmail = keep; }
       } else {
